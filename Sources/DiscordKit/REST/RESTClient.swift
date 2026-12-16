@@ -4,7 +4,7 @@ struct RESTClient: Sendable {
     let transport: Transport
     private let limiter = RateLimiter()
 
-    private func execute(_ request: RESTRequest) async throws -> Data {
+    func execute(_ request: RESTRequest) async throws -> Data {
         try Task.checkCancellation()
         let response = try await limiter.execute(request, via: transport)
         guard (200..<300).contains(response.status) else {
@@ -15,7 +15,7 @@ struct RESTClient: Sendable {
         return response.body
     }
 
-    private func decode<T: Decodable>(_ type: T.Type, from request: RESTRequest) async throws -> T {
+    func decode<T: Decodable>(_ type: T.Type, from request: RESTRequest) async throws -> T {
         let body = try await execute(request)
         return try JSONDecoder().decode(type, from: body)
     }
@@ -43,20 +43,6 @@ struct RESTClient: Sendable {
             body: try JSONEncoder().encode(Content(content: text)),
             route: "channels/:id/messages", majorID: channel.description)
         return Message(try await decode(MessagePayload.self, from: request), rest: self)
-    }
-
-    func reply(_ text: String, to id: InteractionID, token: String) async throws {
-        struct Reply: Encodable {
-            let type = 4
-            let data: Content
-        }
-        let body = Reply(data: Content(content: text))
-        let request = RESTRequest(
-            method: .post, path: "interactions/\(id)/\(token)/callback",
-            body: try JSONEncoder().encode(body),
-            route: "interactions/:id/:token/callback", majorID: "",
-            authenticated: false)
-        _ = try await execute(request)
     }
 
     func register(

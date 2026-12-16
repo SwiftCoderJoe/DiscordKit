@@ -24,7 +24,8 @@ let sampleMessage = #"{"id":"2","content":"hello","author":{"id":"3","username":
         return RESTResponse(status: 403, body: Data(#"{"code":50013}"#.utf8))
     }
     let payload = try interaction(
-        #"{"id":"1","token":"offline","data":{"id":"3","name":"ping"},"channel":{"id":"4"}}"#)
+        #"{"id":"1","application_id":"2","user":{"id":"7","username":"Alex"},"token":"offline","data":{"id":"3","name":"ping"},"channel":{"id":"4"}}"#
+    )
     await #expect(throws: RESTError.http(status: 403, code: 50013)) {
         try await Interaction(payload, rest: rest).reply("hello")
     }

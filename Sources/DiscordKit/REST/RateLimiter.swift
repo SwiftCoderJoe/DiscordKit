@@ -19,7 +19,7 @@ actor RateLimiter {
     private let clock = ContinuousClock()
     private var names: [String: String] = [:]
     private var blocked: [Bucket: ContinuousClock.Instant] = [:]
-    private var global: ContinuousClock.Instant?
+    private var botCooldown: ContinuousClock.Instant?
     private var starts: [ContinuousClock.Instant] = []
     private var active: [Bucket: [AsyncStream<Void>.Continuation]] = [:]
 
@@ -41,7 +41,9 @@ actor RateLimiter {
             }
             let now = clock.now
             starts.removeAll { $0 + .seconds(1) <= now }
-            var deadline = max(global ?? now, blocked[key] ?? now)
+            var deadline = blocked[key] ?? now
+            // Interaction callbacks and webhooks use independent limits.
+            if request.authenticated { deadline = max(deadline, botCooldown ?? now) }
             if request.authenticated, starts.count >= 50 {
                 deadline = max(deadline, starts[0] + .seconds(1))
             }
@@ -80,8 +82,8 @@ actor RateLimiter {
             throw RESTError.rateLimited(retryAfter: nil)
         }
         let until = now + .seconds(delay)
-        if response.global || limit?.global == true {
-            global = max(global ?? now, until)
+        if request.authenticated, response.global || limit?.global == true {
+            botCooldown = max(botCooldown ?? now, until)
         } else {
             blocked[bucket] = max(blocked[bucket] ?? now, until)
         }

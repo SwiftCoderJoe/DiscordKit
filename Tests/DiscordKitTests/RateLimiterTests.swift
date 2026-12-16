@@ -70,3 +70,27 @@ import Testing
     _ = try await rest.messages(in: ChannelID(1), limit: 3)
     #expect(await calls.values.count == 2)
 }
+
+@Test func botCooldownDoesNotDelayInteractionAcknowledgement() async throws {
+    let (blocked, signal) = AsyncStream<Void>.makeStream()
+    let rest = RESTClient { request in
+        if !request.authenticated { return RESTResponse(status: 204) }
+        signal.finish()
+        return RESTResponse(status: 429, retryAfter: 60, global: true)
+    }
+    let bot = Task { try await rest.messages(in: ChannelID(1), limit: 1) }
+    defer { bot.cancel() }
+    for await _ in blocked {}
+    let webhook = InteractionWebhook(
+        application: ApplicationID(2), interaction: InteractionID(3),
+        token: "test", rest: rest)
+    try await withThrowingTaskGroup(of: Void.self) { group in
+        group.addTask { try await webhook.acknowledge("Hi", ephemeral: false) }
+        group.addTask {
+            try await Task.sleep(for: .seconds(2))
+            Issue.record("The interaction was blocked by the bot-wide limit")
+        }
+        try await group.next()
+        group.cancelAll()
+    }
+}

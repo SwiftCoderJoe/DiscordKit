@@ -5,7 +5,7 @@ import Testing
 
 private let invocation = """
     {"op":0,"s":44,"t":"INTERACTION_CREATE","d":{
-        "id":"9","type":2,"token":"test","channel":{"id":"4","type":1},
+        "id":"9","type":2,"application_id":"2","user":{"id":"7","username":"Alex"},"token":"test","channel":{"id":"4","type":1},
         "data":{"id":"5","name":"echo","options":[
             {"type":3,"name":"text","value":"test"},{"type":4,"name":"count","value":2}
         ]}

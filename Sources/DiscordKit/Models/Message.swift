@@ -27,7 +27,16 @@ public struct Message: Identifiable, Sendable {
     public let content: String
     public let channel: TextChannel
 
-    init(_ payload: MessagePayload, rest: RESTClient) {
+    // Webhook messages, including ephemeral ones, must use their original token for edits.
+    let webhook: InteractionWebhook?
+    let isOriginal: Bool
+
+    init(
+        _ payload: MessagePayload, rest: RESTClient, webhook: InteractionWebhook? = nil,
+        isOriginal: Bool = false
+    ) {
+        self.webhook = webhook
+        self.isOriginal = isOriginal
         id = payload.id
         author = payload.author
         content = payload.content

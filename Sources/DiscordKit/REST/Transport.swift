@@ -12,6 +12,9 @@ struct RESTRequest: Sendable {
     enum Method: String, Sendable {
         case get = "GET"
         case post = "POST"
+        case put = "PUT"
+        case patch = "PATCH"
+        case delete = "DELETE"
     }
 
     let method: Method
@@ -50,7 +53,7 @@ extension RESTClient {
     static func discordTransport(token: String) -> Transport {
         { request in
             var http = HTTPClientRequest(url: "https://discord.com/api/v10/" + request.path)
-            http.method = request.method == .get ? .GET : .POST
+            http.method = .init(rawValue: request.method.rawValue)
             http.headers.add(
                 name: "User-Agent", value: "DiscordBot (https://github.com/SwiftCoderJoe/DiscordKit, 1.0)")
             if request.authenticated {

@@ -55,6 +55,27 @@ try await client.run()
 
 Use `client.register(command, in: guildID)` for an individual `SlashCommand`. A command with the same name in the same scope can update an existing Discord command. Removing a declaration leaves the remote command in place. DiscordKit registers commands on the first Ready for each application in a run. A resumed session reuses the command IDs.
 
+## Respond to a command
+
+`interaction.user` identifies the caller in a guild or DM. In a guild, `interaction.member` also exposes the nickname and role IDs. A quick `try await interaction.reply("Done")` returns a handle for fetching, editing or deleting the original response and sending follow-ups.
+
+Discord [requires an initial response within three seconds](https://docs.discord.com/developers/interactions/receiving-and-responding#responding-to-an-interaction). For slower work, acknowledge first. The original response keeps the visibility chosen when you defer. Follow-ups have their own visibility.
+
+```swift
+client.commands {
+    SlashCommand("report", description: "Count recent messages") { interaction in
+        let response = try await interaction.deferReply(ephemeral: true)
+        let recent = try await interaction.channel.messages(limit: 100)
+        try await response.edit("Found \(recent.count) messages.")
+        try await response.followUp("Requested by \(interaction.user.username)", ephemeral: true)
+    }
+}
+```
+
+Call `response.edit` to complete the deferred original before sending a follow-up. The response token lasts up to 15 minutes. The same interaction is visible to event subscribers and the registered handler, and they share one acknowledgement. A second acknowledgement throws `InteractionError.alreadyAcknowledged`.
+
+**Design note** — Deferral is manual for now. Revisit automatic deferral after testing real workloads, especially commands that decide between private and public replies late in the handler.
+
 ## Use callbacks
 
 A bot can run entirely with callbacks. Synchronous closures work too.
@@ -73,7 +94,7 @@ client.onMessage { message in
 try await client.run()
 ```
 
-The client snapshots declarations when `run()` starts. Callbacks and command handlers run serially, separately from the gateway reader. Keep them short. Errors from user handlers are logged by type and later handlers continue. Command registration failures throw from `run()`. A registered command also appears in the event stream. Choose one place to reply.
+The client snapshots declarations when `run()` starts. Ready and message callbacks run in order. Registered commands run independently, with up to 32 concurrent handlers per client. Both paths are separate from the gateway reader. Errors from user handlers are logged by type and later handlers continue. Command registration failures throw from `run()`. A registered command also appears in the event stream. Choose one place to reply.
 
 ## Run the example
 

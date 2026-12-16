@@ -29,15 +29,17 @@ func interaction(_ json: String) throws -> InteractionPayload {
 
 @Test func directMessage() throws {
     let event = try interaction(
-        #"{"id":"1","token":"offline","type":2,"data":{"id":"3","name":"ping"},"channel":{"id":"4","type":1}}"#
+        #"{"id":"1","application_id":"2","user":{"id":"7","username":"Alex"},"token":"offline","type":2,"data":{"id":"3","name":"ping"},"channel":{"id":"4","type":1}}"#
     )
+    #expect(event.user.username == "Alex")
+    #expect(event.member == nil)
     #expect(event.guildID == nil)
     #expect(event.channel.type == .directMessage)
 }
 
 @Test func guild() throws {
     let event = try interaction(
-        #"{"id":"1","token":"offline","type":2,"data":{"id":"3","name":"ping"},"channel":{"id":"4","type":0},"guild_id":"5"}"#
+        #"{"id":"1","application_id":"2","user":{"id":"7","username":"Alex"},"token":"offline","type":2,"data":{"id":"3","name":"ping"},"channel":{"id":"4","type":0},"guild_id":"5"}"#
     )
     #expect(event.guildID == GuildID(5))
     #expect(event.channel.type == .guildText)

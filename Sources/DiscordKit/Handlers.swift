@@ -12,20 +12,46 @@ struct Handlers: Sendable {
         case interaction(Interaction)
     }
 
+    /// Keep callbacks ordered without making commands wait for a slow callback or another command.
     func consume(_ queue: AsyncStream<Delivery>, rest: RESTClient, logger: Logger) async throws {
-        var router = CommandRouter()
-        for await delivery in queue {
-            try Task.checkCancellation()
-            switch delivery {
+        let (callbacks, pending) = AsyncStream<Delivery>.makeStream(bufferingPolicy: .bufferingOldest(256))
+        async let drain: Void = consumeCallbacks(callbacks, logger: logger)
+        try await withThrowingTaskGroup(of: Void.self) { commands in
+            defer { pending.finish() }
+            var router = CommandRouter()
+            var active = 0
+            for await delivery in queue {
+                try Task.checkCancellation()
+                if case .interaction(let interaction) = delivery {
+                    guard let command = router.handlers[interaction.commandID] else { continue }
+                    if active == 32 {
+                        try await commands.next()
+                        active -= 1
+                    }
+                    commands.addTask {
+                        try await invoke(logger) { try await command(interaction) }
+                    }
+                    active += 1
+                    continue
+                }
+                if case .ready(let data) = delivery {
+                    try await router.install(registrations, for: data.application.id, rest: rest)
+                }
+                if case .dropped = pending.yield(delivery) { throw GatewayError.bufferOverflow }
+            }
+            while try await commands.next() != nil {}
+        }
+        try await drain
+    }
+
+    private func consumeCallbacks(_ callbacks: AsyncStream<Delivery>, logger: Logger) async throws {
+        for await callback in callbacks {
+            switch callback {
             case .ready(let data):
-                try await router.install(registrations, for: data.application.id, rest: rest)
                 for handler in ready { try await invoke(logger) { try await handler(data.user) } }
             case .message(let message):
                 for handler in messages { try await invoke(logger) { try await handler(message) } }
-            case .interaction(let interaction):
-                if let command = router.handlers[interaction.commandID] {
-                    try await invoke(logger) { try await command(interaction) }
-                }
+            case .interaction: break
             }
         }
     }

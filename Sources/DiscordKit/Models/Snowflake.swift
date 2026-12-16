@@ -33,6 +33,7 @@ public enum DiscordResource {
     public enum Message {}
     public enum User {}
     public enum Guild {}
+    public enum Role {}
     public enum Application {}
     public enum Command {}
     public enum Interaction {}
@@ -45,3 +46,4 @@ public typealias GuildID = Snowflake<DiscordResource.Guild>
 public typealias ApplicationID = Snowflake<DiscordResource.Application>
 public typealias CommandID = Snowflake<DiscordResource.Command>
 public typealias InteractionID = Snowflake<DiscordResource.Interaction>
+public typealias RoleID = Snowflake<DiscordResource.Role>
