@@ -31,8 +31,18 @@ struct MessageBody: Encodable, Sendable {
     let content: String?
     let allowedMentions: AllowedMentions.Payload?
     let flags: Int?
+    let reference: Reference?
 
-    init(_ content: String?, mentions: AllowedMentions = .discordDefault, ephemeral: Bool = false) {
+    struct Reference: Encodable {
+        let messageID: MessageID
+        enum CodingKeys: String, CodingKey { case messageID = "message_id" }
+    }
+
+    init(
+        _ content: String?, mentions: AllowedMentions = .discordDefault, ephemeral: Bool = false,
+        replyingTo: MessageID? = nil
+    ) {
+        reference = replyingTo.map(Reference.init)
         self.content = content
         self.allowedMentions = mentions.payload
         self.flags = ephemeral ? 1 << 6 : nil
@@ -41,5 +51,6 @@ struct MessageBody: Encodable, Sendable {
     enum CodingKeys: String, CodingKey {
         case content, flags
         case allowedMentions = "allowed_mentions"
+        case reference = "message_reference"
     }
 }

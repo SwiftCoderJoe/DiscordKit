@@ -20,31 +20,6 @@ struct RESTClient: Sendable {
         return try JSONDecoder().decode(type, from: body)
     }
 
-    func message(_ id: MessageID, in channel: ChannelID) async throws -> Message {
-        let request = RESTRequest(
-            method: .get, path: "channels/\(channel)/messages/\(id)",
-            route: "channels/:id/messages/:id", majorID: channel.description)
-        return Message(try await decode(MessagePayload.self, from: request), rest: self)
-    }
-
-    func messages(in channel: ChannelID, limit: Int) async throws -> [Message] {
-        guard (1...100).contains(limit) else { throw RESTError.invalidMessageLimit(limit) }
-        let request = RESTRequest(
-            method: .get, path: "channels/\(channel)/messages?limit=\(limit)",
-            route: "channels/:id/messages", majorID: channel.description)
-        return try await decode([MessagePayload].self, from: request).map { Message($0, rest: self) }
-    }
-
-    private struct Content: Encodable { let content: String }
-
-    func send(_ text: String, to channel: ChannelID) async throws -> Message {
-        let request = RESTRequest(
-            method: .post, path: "channels/\(channel)/messages",
-            body: try JSONEncoder().encode(Content(content: text)),
-            route: "channels/:id/messages", majorID: channel.description)
-        return Message(try await decode(MessagePayload.self, from: request), rest: self)
-    }
-
     func register(
         _ command: ApplicationCommand, application: ApplicationID,
         guild: GuildID?

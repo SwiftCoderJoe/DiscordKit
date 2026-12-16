@@ -1,6 +1,6 @@
 # DiscordKit
 
-DiscordKit is a Swift 6 library for writing Discord bots. It supports reading and sending messages, slash commands with string and integer options, and a gateway connection shared by independent event subscribers.
+DiscordKit is a Swift 6 library for writing Discord bots. It supports messages, reactions, slash commands with string and integer options, and a gateway connection shared by independent event subscribers.
 
 This branch is experimental. See [Migrating to next](MIGRATION.md) for the breaking changes.
 
@@ -32,6 +32,47 @@ func runBot(token: String) async throws {
 
 Each read of `client.events` creates a new subscription. Use a separate subscription for each consumer. Leaving a loop leaves the connection running. To stop the bot, cancel the task running `client.run()`. The `async let` above also cancels its child when the enclosing function returns early or throws.
 
+## Work with messages
+
+A message is an immutable snapshot. Sending, replying and editing return the resulting message. You can ignore the result when you only need the action.
+
+```swift
+let reply = try await message.reply("Working…")
+let updated = try await reply.edit("Done!")
+try await updated.react("👍")
+try await updated.react(.custom(name: "wave", id: emojiID))
+```
+
+Use `message.removeReaction("👍")` for your own reaction or pass `by: userID` to remove someone else's. Use `removeAllReactions(for:)` to clear one emoji or `removeAllReactions()` to clear everything. Messages also support `pin()`, `unpin()` and `delete()`. Bulk deletion accepts 2–100 distinct IDs and is subject to [Discord’s two-week limit](https://docs.discord.com/developers/resources/message#bulk-delete-messages).
+
+DiscordKit keeps Discord’s default mention behavior. Pass `allowedMentions: .none` when echoing text to prevent mentions from pinging people. Use `.only(users: [userID])` for a specific audience. These controls apply to message sends, replies, edits and interaction responses.
+
+### Read history
+
+Use `channel.messages(limit: 10)` for a single page. Pass `before:`, `after:` or `around:` with a `MessageID` to choose a position. For longer searches, `history` fetches pages of up to 100 messages on demand, newest first.
+
+```swift
+for try await message in channel.history {
+    if message.isPinned {
+        print(message.content)
+        break
+    }
+}
+```
+
+### Observe changes
+
+Creation still arrives as `.message(Message)`. Other events are available through `client.events` and never trigger a lookup.
+
+| Event | Payload |
+| --- | --- |
+| `.messageUpdated` | A partial update. Missing content is `nil`, while an explicit empty string stays empty. |
+| `.messageDeleted` | The message and channel IDs, plus the guild ID when available. |
+| `.messagesDeleted` | A list of message IDs for one channel. |
+| `.reaction` | A change of `.added`, `.removed`, `.removedEmoji` or `.removedAll` and the affected IDs. |
+
+Enable `.messageReactions` for guild reactions and `.directMessageReactions` for DMs. You can pass an event’s emoji straight to `message.react(_:)`. To load a complete message after an edit, call `try await client.channel(update.channelID).message(id: update.id)`.
+
 ## Declare commands
 
 Declare commands before starting the client. By default, DiscordKit registers them **globally**. Use `client.commands(in: guildID)` to limit registration to one guild.
@@ -46,7 +87,7 @@ client.commands {
         .string(name: "text", description: "Message to repeat", required: true)
     ]) { interaction in
         guard let text = interaction.string("text") else { return }
-        try await interaction.reply(text)
+        try await interaction.reply(text, allowedMentions: .none)
     }
 }
 
@@ -72,7 +113,7 @@ client.commands {
 }
 ```
 
-Call `response.edit` to complete the deferred original before sending a follow-up. The response token lasts up to 15 minutes. The same interaction is visible to event subscribers and the registered handler, and they share one acknowledgement. A second acknowledgement throws `InteractionError.alreadyAcknowledged`.
+Call `response.edit` to complete the deferred original before sending a follow-up. Calling it out of order throws `InteractionError.originalResponsePending` to prevent [Discord from treating the follow-up as the original reply](https://docs.discord.com/developers/interactions/receiving-and-responding#create-followup-message). The response token lasts up to 15 minutes. The same interaction is visible to event subscribers and the registered handler, and they share one acknowledgement. A second acknowledgement throws `InteractionError.alreadyAcknowledged`.
 
 **Design note** — Deferral is manual for now. Revisit automatic deferral after testing real workloads, especially commands that decide between private and public replies late in the handler.
 

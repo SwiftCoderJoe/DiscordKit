@@ -89,7 +89,7 @@ public struct Interaction: Identifiable, Sendable {
     private let options: [InteractionPayload.Option]
     public let user: DiscordUser
     public let member: InteractionMember?
-    private let responder: InteractionResponder
+    private let webhook: InteractionWebhook
 
     init(_ payload: InteractionPayload, rest: RESTClient) {
         id = payload.id
@@ -100,10 +100,9 @@ public struct Interaction: Identifiable, Sendable {
         options = payload.data.options ?? []
         user = payload.user
         member = payload.member
-        let webhook = InteractionWebhook(
+        webhook = InteractionWebhook(
             application: payload.applicationID, interaction: id,
             token: payload.token, rest: rest)
-        responder = InteractionResponder(webhook)
     }
 
     public func string(_ name: String) -> String? {
@@ -122,12 +121,12 @@ public struct Interaction: Identifiable, Sendable {
         _ content: String, ephemeral: Bool = false,
         allowedMentions: AllowedMentions = .discordDefault
     ) async throws -> InteractionResponse {
-        try await responder.acknowledge(content, ephemeral: ephemeral, mentions: allowedMentions)
+        try await webhook.acknowledge(content, ephemeral: ephemeral, mentions: allowedMentions)
     }
 
     /// Acknowledge immediately, then call edit(_:) on the returned response to finish it.
     /// Visibility is fixed by this acknowledgement.
     public func deferReply(ephemeral: Bool = false) async throws -> InteractionResponse {
-        try await responder.acknowledge(nil, ephemeral: ephemeral, mentions: .discordDefault)
+        try await webhook.acknowledge(nil, ephemeral: ephemeral, mentions: .discordDefault)
     }
 }

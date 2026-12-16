@@ -3,6 +3,10 @@ import Foundation
 
 public enum RESTError: Error, Equatable, Sendable {
     case invalidMessageLimit(Int)
+    case invalidReactionLimit(Int)
+    case invalidBulkDeletion
+    case invalidEmoji
+    case invalidHistoryCursor
     case http(status: Int, code: Int?)
     case rateLimited(retryAfter: Double?)
     case transport

@@ -1,5 +1,6 @@
 public enum InteractionError: Error, Equatable, Sendable {
     case alreadyAcknowledged
+    case originalResponsePending
 }
 
 /// A handle to the original response, including an ephemeral response.
@@ -30,30 +31,5 @@ public struct InteractionResponse: Sendable {
     ) async throws -> Message {
         try await webhook.message(
             .post, body: MessageBody(content, mentions: allowedMentions, ephemeral: ephemeral))
-    }
-}
-
-/// Every copy of an interaction shares the same acknowledgement, including copies in event streams.
-actor InteractionResponder {
-    private let response: InteractionResponse
-    private var claimed = false
-
-    init(_ webhook: InteractionWebhook) {
-        response = InteractionResponse(webhook: webhook)
-    }
-
-    func acknowledge(_ content: String?, ephemeral: Bool, mentions: AllowedMentions) async throws
-        -> InteractionResponse
-    {
-        guard !claimed else { throw InteractionError.alreadyAcknowledged }
-        try Task.checkCancellation()
-        claimed = true
-        do {
-            try await response.webhook.acknowledge(content, ephemeral: ephemeral, mentions: mentions)
-            return response
-        } catch {
-            claimed = false
-            throw error
-        }
     }
 }

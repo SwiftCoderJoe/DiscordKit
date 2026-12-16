@@ -38,6 +38,9 @@ func requestJSON(_ request: RESTRequest) throws -> [String: Any] {
     #expect(command.member?.nickname == "Al")
     #expect(command.member?.roleIDs == [RoleID(15)])
     let response = try await command.deferReply(ephemeral: true)
+    await #expect(throws: InteractionError.originalResponsePending) {
+        _ = try await response.followUp("too soon")
+    }
     try await response.edit("done")
     let original = try await response.message()
     #expect(original.id == MessageID(2))

@@ -75,6 +75,9 @@ public final class Client: Sendable {
             let interaction = Interaction(payload, rest: rest)
             hub.broadcast(.interaction(interaction))
             return handlers.registrations.isEmpty ? nil : .interaction(interaction)
+        case .event(let event):
+            hub.broadcast(event)
+            return nil
         case .resumed:
             hub.broadcast(.resumed)
             return nil

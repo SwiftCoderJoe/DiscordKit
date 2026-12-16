@@ -3,7 +3,8 @@ import Testing
 
 @testable import DiscordKit
 
-let sampleMessage = #"{"id":"2","content":"hello","author":{"id":"3","username":"Joe"},"channel_id":"1"}"#
+let sampleMessage =
+    #"{"id":"2","timestamp":"2026-12-15T16:00:00.000000+00:00","content":"hello","author":{"id":"3","username":"Joe"},"channel_id":"1"}"#
 
 @Test func sendsEncodedContentAndReturnsMessage() async throws {
     let rest = RESTClient { request in

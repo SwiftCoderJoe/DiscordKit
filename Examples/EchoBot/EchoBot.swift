@@ -33,11 +33,13 @@ enum EchoBot {
             case .message(let message) where !message.author.isBot:
                 if message.content.hasPrefix("echo ") {
                     let text = String(message.content.dropFirst(5))
-                    if !text.isEmpty { try await message.channel.send(text) }
+                    if !text.isEmpty { try await message.reply(text, allowedMentions: .none) }
                 } else if message.content == "last10" {
                     let messages = try await message.channel.messages(limit: 10)
                     let text = messages.map(\.content).filter { !$0.isEmpty }.joined(separator: "\n")
-                    if !text.isEmpty { try await message.channel.send(String(text.prefix(2000))) }
+                    if !text.isEmpty {
+                        try await message.reply(String(text.prefix(2000)), allowedMentions: .none)
+                    }
                 }
             default:
                 break

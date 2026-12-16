@@ -57,3 +57,10 @@ client.register(ping, in: guildID)
 For several declarations use `client.commands(in: guildID) { ... }`. The command builder supports conditionals and loops. The current API handles slash commands with top-level string and integer options. Context menus, subcommands, autocomplete, components and modals are outside this release.
 
 Handlers are `@Sendable` and may throw or suspend. Remove nested `Task` wrappers around network calls. Use an actor for shared mutable state. Prefer the channel and interaction handles passed to handlers. If a stored handler needs the client, capture it weakly to avoid a retain cycle.
+
+## Update existing next clients
+
+- Keep `.message` for message creation. Exhaustive event switches now also need `.messageUpdated`, `.messageDeleted`, `.messagesDeleted` and `.reaction`.
+- Slash command handlers may overlap each other and message callbacks. Keep shared state isolated. Ready and message callbacks still execute in order.
+- `interaction.reply` now returns an `InteractionResponse`. Existing statements can ignore it. For slow commands, call `let response = try await interaction.deferReply()` first, then `try await response.edit(text)`. DiscordKit leaves deferral to your code.
+- The default mention behavior is unchanged. The example explicitly suppresses mentions when quoting other users.

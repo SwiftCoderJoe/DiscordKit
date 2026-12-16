@@ -16,7 +16,7 @@ public enum ChannelKind: Decodable, Equatable, Sendable {
 public struct TextChannel: Identifiable, Sendable {
     public let id: ChannelID
     public let kind: ChannelKind?
-    private let rest: RESTClient
+    let rest: RESTClient
 
     init(id: ChannelID, kind: ChannelKind? = nil, rest: RESTClient) {
         self.id = id
@@ -25,8 +25,10 @@ public struct TextChannel: Identifiable, Sendable {
     }
 
     @discardableResult
-    public func send(_ content: String) async throws -> Message {
-        try await rest.send(content, to: id)
+    public func send(_ content: String, allowedMentions: AllowedMentions = .discordDefault) async throws
+        -> Message
+    {
+        try await rest.send(content, to: id, mentions: allowedMentions)
     }
 
     public func message(id messageID: MessageID) async throws -> Message {
@@ -35,5 +37,29 @@ public struct TextChannel: Identifiable, Sendable {
 
     public func messages(limit: Int = 10) async throws -> [Message] {
         try await rest.messages(in: id, limit: limit)
+    }
+
+    public func messages(before cursor: MessageID, limit: Int = 10) async throws -> [Message] {
+        try await rest.messages(in: id, limit: limit, cursor: .before(cursor))
+    }
+
+    public func messages(after cursor: MessageID, limit: Int = 10) async throws -> [Message] {
+        try await rest.messages(in: id, limit: limit, cursor: .after(cursor))
+    }
+
+    public func messages(around cursor: MessageID, limit: Int = 10) async throws -> [Message] {
+        try await rest.messages(in: id, limit: limit, cursor: .around(cursor))
+    }
+
+    /// Loads older pages on demand, newest message first.
+    public var history: MessageHistory { MessageHistory(channel: self) }
+
+    /// Discord accepts 2–100 distinct IDs from the last two weeks in a guild channel.
+    public func deleteMessages(_ ids: [MessageID]) async throws {
+        try await rest.deleteMessages(ids, in: id)
+    }
+
+    public func triggerTyping() async throws {
+        try await rest.triggerTyping(in: id)
     }
 }
