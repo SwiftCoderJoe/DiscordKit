@@ -62,7 +62,7 @@ struct InteractionEvent: Decodable {
             channel = try container.decode(GuildChannel.self, forKey: .channel)
         }
         
-        guildID = try container.decode(Snowflake.self, forKey: .guildID)
+        guildID = try container.decodeIfPresent(Snowflake.self, forKey: .guildID)
 
         switch type {
         case .applicationCommand:

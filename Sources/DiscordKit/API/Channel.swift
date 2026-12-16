@@ -105,7 +105,7 @@ struct GuildChannel: TextChannel, IdentifiableTextChannel {
         self.client = client
 
         self.id = try decoder.container(keyedBy: CodingKeys.self).decode(Snowflake.self, forKey: .id)
-        self.type = .dmChannel
+        self.type = .guildChannel
     }
 
     enum CodingKeys: String, CodingKey {

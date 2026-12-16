@@ -6,7 +6,7 @@ import Logging
 
 class RESTClient {
     let logger: Logger
-    let client: Client
+    private weak var client: Client?
 
     let token: String
     var applicationID: Snowflake? = nil
@@ -47,7 +47,7 @@ class RESTClient {
     // MARK: Application commands
 
     func register(command: ApplicationCommand, in guild: Snowflake) async throws -> Snowflake {
-        var request = post("applications/\(applicationID!.string)/commands")
+        var request = post("applications/\(applicationID!.string)/guilds/\(guild.string)/commands")
         do {
             request.body = .byteBuffer(try JSONEncoder().encodeAsByteBuffer(command, allocator: ByteBufferAllocator()))
         } catch {
@@ -88,15 +88,13 @@ class RESTClient {
     private func execute(_ request: HTTPClient.Request) {
         httpClient.execute(request: request).whenComplete { result in
             switch result {
-            case .failure(let error):
-                self.logger.critical("\(error)")
+            case .failure:
+                self.logger.error("REST transport failed.")
             case .success(let response):
                 if response.status == .ok || response.status == .noContent {
                     self.logger.info("REST request performed successfully.")
                 } else {
-                    self.logger.critical("A REST request had an error. Dumping the request and the response.", metadata: ["request": "\(request)", "response": "\(response)"])
-                    dump(request)
-                    dump(response)
+                    self.logger.error("REST request failed with status \(response.status.code).")
                 }
             }
         }
@@ -108,6 +106,7 @@ class RESTClient {
         guard let body = result.body else { throw RESTError.emptyResponseError }
 
         let decoder = JSONDecoder()
+        guard let client else { throw CancellationError() }
         decoder.userInfo[.contextManager] = ContextManager(client: client)
         return try decoder.decode(type, from: body)
     }

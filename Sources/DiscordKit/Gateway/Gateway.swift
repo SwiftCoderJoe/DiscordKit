@@ -40,10 +40,8 @@ class Gateway {
 
         decoder.userInfo[.contextManager] = ContextManager(client: client)
 
-        logger.trace("\(unidentifiedPayload)")
-
         guard let payload = try? decoder.decode(WSPayload.self, from: unidentifiedPayload.data(using: .utf8)!) else {
-            logger.error("Could not decode WebSocket payload.", metadata: ["Payload" : "\(unidentifiedPayload)"])
+            logger.error("Could not decode WebSocket payload.")
             return
         }
 
@@ -61,7 +59,7 @@ class Gateway {
                 
             default:
                 // No other payload should ever be recieved
-                logger.warning("Recieved an unknown payload.", metadata: ["Payload" : "\(payload)"])
+                logger.warning("Recieved an unknown payload.")
         }
 
     }
@@ -91,7 +89,7 @@ class Gateway {
         let encoder = JSONEncoder()
 
         let data = String(data: try! encoder.encode( payload ), encoding: .utf8)
-        logger.trace("\(data!)")
+        logger.trace("Sending opcode \(payload.opcode.rawValue)")
 
         // For Gateway, since we don't use any of its return values, we really don't care when tasks finish execution.
         // No need to `await` anything.
