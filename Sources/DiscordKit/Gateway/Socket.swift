@@ -12,6 +12,10 @@ struct Socket: Sendable {
     static func connect(to url: String) async throws -> Socket {
         // Install onText synchronously during upgrade so Hello cannot be lost.
         let (connections, pending) = AsyncThrowingStream<Socket, Error>.makeStream()
+        let timeout = MultiThreadedEventLoopGroup.singleton.next().scheduleTask(in: .seconds(20)) {
+            pending.finish(throwing: GatewayError.connectionFailed)
+        }
+        defer { timeout.cancel() }
         let upgrade: EventLoopFuture<Void> = WebSocket.connect(
             to: url, configuration: .init(maxFrameSize: 1 << 20),
             on: MultiThreadedEventLoopGroup.singleton

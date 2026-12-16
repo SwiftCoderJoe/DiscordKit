@@ -2,10 +2,11 @@ import Foundation
 
 struct RESTClient: Sendable {
     let transport: Transport
+    private let limiter = RateLimiter()
 
     private func execute(_ request: RESTRequest) async throws -> Data {
         try Task.checkCancellation()
-        let response = try await transport(request)
+        let response = try await limiter.execute(request, via: transport)
         guard (200..<300).contains(response.status) else {
             struct Failure: Decodable { let code: Int? }
             let failure = try? JSONDecoder().decode(Failure.self, from: response.body)
