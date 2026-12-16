@@ -1,34 +1,26 @@
-// swift-tools-version:5.10
-// The swift-tools-version declares the minimum version of Swift required to build this package.
-
+// swift-tools-version: 6.0
 import PackageDescription
 
 let package = Package(
     name: "DiscordKit",
-    platforms: [
-        .macOS(.v13)
-    ],
-    products: [
-        // Products define the executables and libraries a package produces, and make them visible to other packages.
-        .library(
-            name: "DiscordKit",
-            targets: ["DiscordKit"]),
-    ],
+    platforms: [.macOS(.v13)],
+    products: [.library(name: "DiscordKit", targets: ["DiscordKit"])],
     dependencies: [
-        // Dependencies declare other packages that this package depends on.
-        // .package(url: /* package url */, from: "1.0.0"),
-        .package(url: "https://github.com/vapor/vapor.git", from: "4.0.0"),
-        .package(url: "https://github.com/swift-server/async-http-client.git", from: "1.0.0")
-
+        .package(url: "https://github.com/swift-server/async-http-client.git", from: "1.21.2"),
+        .package(url: "https://github.com/vapor/websocket-kit.git", from: "2.15.0"),
+        .package(url: "https://github.com/apple/swift-nio.git", from: "2.68.0"),
+        .package(url: "https://github.com/apple/swift-log.git", from: "1.6.1"),
     ],
     targets: [
-        // Targets are the basic building blocks of a package. A target can define a module or a test suite.
-        // Targets can depend on other targets in this package, and on products in packages this package depends on.
-        .target(
-            name: "DiscordKit",
-            dependencies: [.product(name: "Vapor", package: "vapor"), .product(name: "AsyncHTTPClient", package: "async-http-client")]),
-        .testTarget(
-            name: "DiscordKitTests",
-            dependencies: ["DiscordKit"]),
+        .target(name: "DiscordKit", dependencies: [
+            .product(name: "AsyncHTTPClient", package: "async-http-client"),
+            .product(name: "WebSocketKit", package: "websocket-kit"),
+            .product(name: "Logging", package: "swift-log"),
+            .product(name: "NIOCore", package: "swift-nio"),
+            .product(name: "NIOPosix", package: "swift-nio"),
+            .product(name: "NIOWebSocket", package: "swift-nio"),
+            .product(name: "NIOConcurrencyHelpers", package: "swift-nio"),
+        ]),
+        .testTarget(name: "DiscordKitTests", dependencies: ["DiscordKit"]),
     ]
 )

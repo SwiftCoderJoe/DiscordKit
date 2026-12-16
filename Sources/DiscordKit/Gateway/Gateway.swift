@@ -1,106 +1,78 @@
-import Vapor 
+import Foundation
 
-class Gateway {
-    let client: Client
-    let logger: Logger
-    var heartbeatDispatch: Task<(), any Error>?
-    var connection: WebSocket?
+public enum GatewayError: Error, Equatable, Sendable {
+    case connectionFailed
+    case closed(UInt16?)
+    case bufferOverflow
+    case alreadyRunning
+    case invalidHello
+}
 
-    private var heartbeatSequence: Int?
-    private var heartbeatInterval: Int? {
-        didSet {
-            createHeartbeat(every: heartbeatInterval!)
-        }
+actor Gateway {
+    let token: String
+    let intents: Intents
+    let connect: Socket.Connect
+    private var sequence: Int?
+
+    init(token: String, intents: Intents, connect: @escaping Socket.Connect) {
+        self.token = token
+        self.intents = intents
+        self.connect = connect
     }
 
-    @discardableResult
-    init(token: String, intents: Intents, logger: Logger, client: Client) async throws {
-        self.client = client
-        self.logger = logger
-
-        let (connection, stream) = await WebSocket.connect(to: "wss://gateway.discord.gg/?v=10&encoding=json", logger: logger)
-        self.connection = connection
-
-        logger.debug("WS Connected.")
-
-        // When we've connected, log in.
-        logger.info("Logging in...")
-        let properties = WSPayload.IdentifyData(token: token, intents: intents)
-        self.sendPayload(.identify(properties))
-
-        for await payload in stream {
-            handle(payload: payload)
-        }
+    private struct Identify: Encodable {
+        let token: String
+        let intents: Intents
+        #if os(macOS)
+        let properties = ["os": "macOS", "browser": "DiscordKit", "device": "DiscordKit"]
+        #else
+        let properties = ["os": "Linux", "browser": "DiscordKit", "device": "DiscordKit"]
+        #endif
     }
 
-    private func handle(payload unidentifiedPayload: String) {
-        logger.debug("Handling payload...")
-
-        let decoder = JSONDecoder()
-
-        decoder.userInfo[.contextManager] = ContextManager(client: client)
-
-        guard let payload = try? decoder.decode(WSPayload.self, from: unidentifiedPayload.data(using: .utf8)!) else {
-            logger.error("Could not decode WebSocket payload.")
-            return
-        }
-
-        switch payload {
-            case .heartbeat:
-                logger.warning("Recieved a heartbeat request, which is not yet implemented.")
-            case .heartbeatAck:
-                logger.info("Heartbeat was recieved by server.")
-            case .gatewayHello(let data):
-                logger.info("Recieved a hello!")
-                heartbeatInterval = data.heartbeat_interval
-            case .event(let event, let sequence):
-                heartbeatSequence = sequence
-                client.handle(event: event)
-                
-            default:
-                // No other payload should ever be recieved
-                logger.warning("Recieved an unknown payload.")
-        }
-
+    private struct Outbound<Body: Encodable>: Encodable {
+        let op: Int
+        let d: Body
     }
 
-    private func createHeartbeat(every interval: Int) {
-        heartbeatDispatch = Task {
-            while (true) {
-                try await Task.sleep(for: .milliseconds(interval), tolerance: .milliseconds(10))
-                self.logger.info("Sending heartbeat...")
-                if connection?.isClosed ?? false {
-                    self.logger.critical("CONN CLOSED!")
-                    let err = connection?.closeCode
-                    self.logger.critical("\(err!)")
-                    fatalError("The Gateway connection was closed for the reason shown above.")
+    private func send<T: Encodable>(_ op: Int, _ data: T, on socket: Socket) async throws {
+        let frame = try JSONEncoder().encode(Outbound(op: op, d: data))
+        try await socket.send(String(decoding: frame, as: UTF8.self))
+    }
+
+    func run(_ receive: @Sendable (DispatchEvent) throws -> Void) async throws {
+        let socket = try await connect("wss://gateway.discord.gg/?v=10&encoding=json")
+        defer { socket.close(1000) }
+        var heartbeat: Task<Void, Never>?
+        defer { heartbeat?.cancel() }
+        for try await text in socket.frames {
+            try Task.checkCancellation()
+            let frame = try JSONDecoder().decode(GatewayFrame.self, from: Data(text.utf8))
+            switch frame {
+            case .hello(let interval):
+                guard interval > 0, heartbeat == nil else { throw GatewayError.invalidHello }
+                try await send(2, Identify(token: token, intents: intents), on: socket)
+                heartbeat = Task {
+                    do {
+                        while !Task.isCancelled {
+                            try await Task.sleep(for: .milliseconds(interval))
+                            try await send(1, sequence, on: socket)
+                        }
+                    } catch {
+                        if !Task.isCancelled { socket.close(4000) }
+                    }
                 }
-                self.sendPayload(.heartbeat(self.heartbeatSequence))
+            case .heartbeat:
+                try await send(1, sequence, on: socket)
+            case .dispatch(let number, let event):
+                sequence = number
+                try receive(event)
+            case .invalidSession, .reconnect:
+                throw GatewayError.closed(nil)
+            case .acknowledged, .unknown:
+                break
             }
         }
+        try Task.checkCancellation()
     }
-
-    private func stopHeartbeat() {
-        heartbeatDispatch?.cancel()
-        heartbeatDispatch = nil
-    }
-
-    private func sendPayload(_ payload: WSPayload) {
-        let encoder = JSONEncoder()
-
-        let data = String(data: try! encoder.encode( payload ), encoding: .utf8)
-        logger.trace("Sending opcode \(payload.opcode.rawValue)")
-
-        // For Gateway, since we don't use any of its return values, we really don't care when tasks finish execution.
-        // No need to `await` anything.
-        Task {
-            try await self.connection!.send(data!)
-        }
-    }
-
-    deinit {
-        stopHeartbeat()
-    }
-
-    struct WebSocketListenError: Error { }
 }

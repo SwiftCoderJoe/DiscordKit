@@ -1,127 +1,67 @@
-import AsyncHTTPClient
 import Foundation
-import NIOCore
-import NIOFoundationCompat
-import Logging
 
-class RESTClient {
-    let logger: Logger
-    private weak var client: Client?
+struct RESTClient: Sendable {
+    let transport: Transport
 
-    let token: String
-    var applicationID: Snowflake? = nil
-
-    let httpClient = HTTPClient(eventLoopGroupProvider: .singleton)
-
-    init(token: String, logger: Logger, client: Client) {
-        self.token = token
-        self.logger = logger
-        self.client = client
-    }
-
-    // MARK: API
-
-    func sendMessage(withText content: String, to channel: any IdentifiableTextChannel) {
-        var request = post("channels/\(channel.id.string)/messages")
-
-        request.body = .string("""
-        {
-            "content": \(content.jsonEncoded),
-            "tts": false
+    private func execute(_ request: RESTRequest) async throws -> Data {
+        try Task.checkCancellation()
+        let response = try await transport(request)
+        guard (200..<300).contains(response.status) else {
+            struct Failure: Decodable { let code: Int? }
+            let failure = try? JSONDecoder().decode(Failure.self, from: response.body)
+            throw RESTError.http(status: response.status, code: failure?.code)
         }
-        """)
-
-        execute(request)
+        return response.body
     }
 
-    func getMessage(from channelID: Snowflake, id messageID: Snowflake) async throws -> Message {
-        let request = get("channels/\(channelID.string)/messages/\(messageID.string)")
-        return try await getResult(of: request, as: Message.self)
-    }
-    
-    func getMessages(from channelID: Snowflake, limit: Int = 10) async throws -> [Message] {
-        let request = get("channels/\(channelID.string)/messages?limit=\(limit)")
-        return try await getResult(of: request, as: [Message].self)
+    private func decode<T: Decodable>(_ type: T.Type, from request: RESTRequest) async throws -> T {
+        let body = try await execute(request)
+        return try JSONDecoder().decode(type, from: body)
     }
 
-    // MARK: Application commands
+    func message(_ id: MessageID, in channel: ChannelID) async throws -> Message {
+        let request = RESTRequest(method: .get, path: "channels/\(channel)/messages/\(id)",
+                              route: "channels/:id/messages/:id", majorID: channel.description)
+        return Message(try await decode(MessagePayload.self, from: request), rest: self)
+    }
 
-    func register(command: ApplicationCommand, in guild: Snowflake) async throws -> Snowflake {
-        var request = post("applications/\(applicationID!.string)/guilds/\(guild.string)/commands")
-        do {
-            request.body = .byteBuffer(try JSONEncoder().encodeAsByteBuffer(command, allocator: ByteBufferAllocator()))
-        } catch {
-            throw RESTError.couldNotEncodeError
+    func messages(in channel: ChannelID, limit: Int) async throws -> [Message] {
+        guard (1...100).contains(limit) else { throw RESTError.invalidMessageLimit(limit) }
+        let request = RESTRequest(method: .get, path: "channels/\(channel)/messages?limit=\(limit)",
+                              route: "channels/:id/messages", majorID: channel.description)
+        return try await decode([MessagePayload].self, from: request).map { Message($0, rest: self) }
+    }
+
+    private struct Content: Encodable { let content: String }
+
+    func send(_ text: String, to channel: ChannelID) async throws -> Message {
+        let request = RESTRequest(method: .post, path: "channels/\(channel)/messages",
+                              body: try JSONEncoder().encode(Content(content: text)),
+                              route: "channels/:id/messages", majorID: channel.description)
+        return Message(try await decode(MessagePayload.self, from: request), rest: self)
+    }
+
+    func reply(_ text: String, to id: InteractionID, token: String) async throws {
+        struct Reply: Encodable {
+            let type = 4
+            let data: Content
         }
-        return try await getResult(of: request, as: ApplicationCommandCreated.self).id
+        let body = Reply(data: Content(content: text))
+        let request = RESTRequest(method: .post, path: "interactions/\(id)/\(token)/callback",
+                              body: try JSONEncoder().encode(body),
+                              route: "interactions/:id/:token/callback", majorID: "",
+                              authenticated: false)
+        _ = try await execute(request)
     }
 
-    func replyToInteraction(id: Snowflake, token: String, saying content: String) {
-        var request = post("interactions/\(id.string)/\(token)/callback")
-
-        request.body = .string("""
-        {
-            "type": 4,
-            "data": {
-                "content": \(content.jsonEncoded)
-            }
-        }
-        """)
-
-        execute(request)
-    }
-
-    // MARK: Utilities
-
-    private func get(_ endpoint: String) -> HTTPClient.Request {
-        var request = try! HTTPClient.Request(url: "https://discord.com/api/v10/\(endpoint)", method: .GET)
-        request.identify(token)
-        return request
-    }
-
-    private func post(_ endpoint: String) -> HTTPClient.Request{
-        var request = try! HTTPClient.Request(url: "https://discord.com/api/v10/\(endpoint)", method: .POST)
-        request.identify(token)
-        return request
-    }
-
-    private func execute(_ request: HTTPClient.Request) {
-        httpClient.execute(request: request).whenComplete { result in
-            switch result {
-            case .failure:
-                self.logger.error("REST transport failed.")
-            case .success(let response):
-                if response.status == .ok || response.status == .noContent {
-                    self.logger.info("REST request performed successfully.")
-                } else {
-                    self.logger.error("REST request failed with status \(response.status.code).")
-                }
-            }
-        }
-    }
-
-    private func getResult<T: Decodable>(of request: HTTPClient.Request, as type: T.Type) async throws -> T {
-        let result = try await httpClient.execute(request: request).get()
-        guard result.status == .ok || result.status == .created else { throw RESTError.responseNotOKError }
-        guard let body = result.body else { throw RESTError.emptyResponseError }
-
-        let decoder = JSONDecoder()
-        guard let client else { throw CancellationError() }
-        decoder.userInfo[.contextManager] = ContextManager(client: client)
-        return try decoder.decode(type, from: body)
-    }
-
-    deinit {
-        do {
-            try httpClient.syncShutdown()
-        } catch {
-            logger.error("Could not shut down the HTTP client.")
-        }
-    }
-
-    enum RESTError: Error {
-        case responseNotOKError
-        case emptyResponseError
-        case couldNotEncodeError
+    func register(_ command: ApplicationCommand, application: ApplicationID,
+                  guild: GuildID?) async throws -> CommandID {
+        struct Created: Decodable { let id: CommandID }
+        let scope = guild.map { "/guilds/\($0)" } ?? ""
+        let route = guild == nil ? "applications/:id/commands" : "applications/:id/guilds/:id/commands"
+        let request = RESTRequest(method: .post, path: "applications/\(application)\(scope)/commands",
+                              body: try JSONEncoder().encode(command), route: route,
+                              majorID: guild?.description ?? "")
+        return try await decode(Created.self, from: request).id
     }
 }
