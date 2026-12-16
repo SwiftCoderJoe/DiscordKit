@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import DiscordKit
 
 @Test func retryAfterAndGlobalCooldown() async throws {
@@ -22,8 +23,9 @@ import Testing
         if request.method == .get {
             return RESTResponse(status: 200, body: Data("[]".utf8), bucket: "shared", remaining: 1)
         }
-        return RESTResponse(status: 200, body: Data(sampleMessage.utf8),
-                            bucket: "shared", remaining: 0, resetAfter: 0.02)
+        return RESTResponse(
+            status: 200, body: Data(sampleMessage.utf8),
+            bucket: "shared", remaining: 0, resetAfter: 0.02)
     }
     _ = try await rest.messages(in: ChannelID(1), limit: 1)
     let start = ContinuousClock.now
@@ -42,4 +44,29 @@ import Testing
         _ = try await rest.messages(in: ChannelID(1), limit: 10)
     }
     #expect(await calls.values.count == 4)
+}
+
+@Test func cancelledWaiterDoesNotBlockLaterRequests() async throws {
+    let (started, signal) = AsyncStream<Void>.makeStream()
+    let (gate, release) = AsyncStream<Void>.makeStream()
+    let calls = Recorder<String>()
+    let rest = RESTClient { request in
+        await calls.record(request.path)
+        if await calls.values.count == 1 {
+            signal.finish()
+            for await _ in gate {}
+        }
+        return RESTResponse(status: 200, body: Data("[]".utf8))
+    }
+    let first = Task { try await rest.messages(in: ChannelID(1), limit: 1) }
+    defer { release.finish() }
+    for await _ in started {}
+    let waiting = Task { try await rest.messages(in: ChannelID(1), limit: 2) }
+    await Task.yield()
+    waiting.cancel()
+    await #expect(throws: CancellationError.self) { _ = try await waiting.value }
+    release.finish()
+    _ = try await first.value
+    _ = try await rest.messages(in: ChannelID(1), limit: 3)
+    #expect(await calls.values.count == 2)
 }

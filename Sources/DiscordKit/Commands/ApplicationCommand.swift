@@ -13,8 +13,9 @@ public struct ApplicationCommand: Encodable, Sendable {
 
 public enum CommandOption: Encodable, Sendable {
     case string(name: String, description: String, required: Bool = false)
-    case integer(name: String, description: String, required: Bool = false,
-                 minimum: Int? = nil, maximum: Int? = nil)
+    case integer(
+        name: String, description: String, required: Bool = false,
+        minimum: Int? = nil, maximum: Int? = nil)
 
     private enum CodingKeys: String, CodingKey {
         case name, description, type, required
@@ -25,12 +26,12 @@ public enum CommandOption: Encodable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .string(name, description, required):
+        case .string(let name, let description, let required):
             try container.encode(3, forKey: .type)
             try container.encode(name, forKey: .name)
             try container.encode(description, forKey: .description)
             try container.encode(required, forKey: .required)
-        case let .integer(name, description, required, minimum, maximum):
+        case .integer(let name, let description, let required, let minimum, let maximum):
             try container.encode(4, forKey: .type)
             try container.encode(name, forKey: .name)
             try container.encode(description, forKey: .description)

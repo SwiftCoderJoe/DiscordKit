@@ -32,7 +32,12 @@ public struct Intents: OptionSet, Encodable, Sendable {
     public static let guildPolls = Self(rawValue: 1 << 24)
     public static let directMessagePolls = Self(rawValue: 1 << 25)
 
-    public static let unprivileged: Self = [.guilds, .guildModeration, .emojisAndStickers, .integrations, .webhooks, .invites, .voiceStates, .messages, .messageReactions, .messageTyping, .directMessages, .directMessageReactions, .directMessageTyping, .scheduledEvents, .automodConfig, .automodExecution, .guildPolls, .directMessagePolls]
+    public static let unprivileged: Self = [
+        .guilds, .guildModeration, .emojisAndStickers, .integrations, .webhooks, .invites, .voiceStates,
+        .messages, .messageReactions, .messageTyping, .directMessages, .directMessageReactions,
+        .directMessageTyping, .scheduledEvents, .automodConfig, .automodExecution, .guildPolls,
+        .directMessagePolls,
+    ]
     public static let privileged: Self = [.guildMembers, .presences, .messageContent]
     public static let all: Self = [.unprivileged, .privileged]
 }

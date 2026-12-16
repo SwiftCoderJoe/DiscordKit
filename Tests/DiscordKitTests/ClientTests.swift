@@ -1,9 +1,11 @@
 import Testing
+
 @testable import DiscordKit
 
 func offlineClient(_ connect: @escaping Socket.Connect) -> Client {
-    Client(token: "offline", intents: [], logLevel: .critical, connect: connect,
-           transport: { _ in throw RESTError.transport })
+    Client(
+        token: "offline", intents: [], logLevel: .critical, connect: connect,
+        transport: { _ in throw RESTError.transport })
 }
 
 @Test func subscriptionsAndCallbacksReceiveOrderedEvents() async throws {
@@ -18,7 +20,8 @@ func offlineClient(_ connect: @escaping Socket.Connect) -> Client {
     for stream in [first, second] {
         var iterator = stream.makeAsyncIterator()
         guard case .ready(let user) = try await iterator.next(),
-              case .message(let message) = try await iterator.next() else {
+            case .message(let message) = try await iterator.next()
+        else {
             Issue.record("Missing events")
             return
         }
@@ -34,13 +37,22 @@ func offlineClient(_ connect: @escaping Socket.Connect) -> Client {
     let (frames, inbound) = AsyncThrowingStream<String, Error>.makeStream()
     let (closed, close) = AsyncStream<UInt16>.makeStream()
     let client = offlineClient { _ in
-        Socket(frames: frames, send: { _ in }, close: { close.yield($0); close.finish() })
+        Socket(
+            frames: frames, send: { _ in },
+            close: {
+                close.yield($0)
+                close.finish()
+            })
     }
     let first = client.events
     var second = client.events.makeAsyncIterator()
     let listener = Task { for try await _ in first {} }
     let connection = Task { try await client.run() }
-    defer { connection.cancel(); listener.cancel(); inbound.finish() }
+    defer {
+        connection.cancel()
+        listener.cancel()
+        inbound.finish()
+    }
     inbound.yield(hello)
     inbound.yield(ready)
     guard case .ready = try await second.next() else {

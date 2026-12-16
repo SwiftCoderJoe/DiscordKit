@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import DiscordKit
 
 @Test func clientReleases() {
@@ -27,13 +28,17 @@ func interaction(_ json: String) throws -> InteractionPayload {
 }
 
 @Test func directMessage() throws {
-    let event = try interaction(#"{"id":"1","token":"offline","type":2,"data":{"id":"3","name":"ping"},"channel":{"id":"4","type":1}}"#)
+    let event = try interaction(
+        #"{"id":"1","token":"offline","type":2,"data":{"id":"3","name":"ping"},"channel":{"id":"4","type":1}}"#
+    )
     #expect(event.guildID == nil)
     #expect(event.channel.type == .directMessage)
 }
 
 @Test func guild() throws {
-    let event = try interaction(#"{"id":"1","token":"offline","type":2,"data":{"id":"3","name":"ping"},"channel":{"id":"4","type":0},"guild_id":"5"}"#)
+    let event = try interaction(
+        #"{"id":"1","token":"offline","type":2,"data":{"id":"3","name":"ping"},"channel":{"id":"4","type":0},"guild_id":"5"}"#
+    )
     #expect(event.guildID == GuildID(5))
     #expect(event.channel.type == .guildText)
 }

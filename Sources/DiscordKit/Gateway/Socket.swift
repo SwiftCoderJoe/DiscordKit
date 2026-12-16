@@ -32,8 +32,9 @@ struct Socket: Sendable {
                 let code = ws?.closeCode.map { UInt16(webSocketErrorCode: $0) }
                 incoming.finish(throwing: GatewayError.closed(code))
             }
-            let socket = Socket(frames: frames, send: { try await ws.send($0) },
-                                close: { ws.close(code: .unknown($0), promise: nil) })
+            let socket = Socket(
+                frames: frames, send: { try await ws.send($0) },
+                close: { ws.close(code: .unknown($0), promise: nil) })
             if case .terminated = pending.yield(socket) {
                 socket.close(1000)
             }

@@ -1,11 +1,94 @@
 # DiscordKit
 
-WIP Discord library for interacting with the Discord API through Swift. DiscordKit is type-safe.
+DiscordKit is a Swift 6 library for writing Discord bots. It supports reading and sending messages, slash commands with string and integer options, and a gateway connection shared by independent event subscribers.
 
-**DO NOT** use DiscordKit in production. DiscordKit **DOES NOT** limit your requests and could get you banned from the discord API. 
+This branch is experimental. See [Migrating to next](MIGRATION.md) for the breaking changes.
 
-A simple example is in `Tests/DiscordKitTests/DiscordKitTests.swift`. The token used there is not active, and you will need to replace it with your own token. It includes three commands: two commands that read messages and scan them for a wake sequence, and one slash command. 
+## Listen for events
 
-## Featureset
+Create a client with your bot token. Subscribe before starting the connection so the first event reaches your loop.
 
-DiscordKit implements basic Discord API interactions. It implements reading messages from a channel, sending messages in a channel, and slash commands that have no interactions.
+```swift
+import DiscordKit
+
+func runBot(token: String) async throws {
+    let client = Client(token: token, intents: [.guilds, .messages, .messageContent])
+    let events = client.events
+    async let connection: Void = client.run()
+
+    for try await event in events {
+        switch event {
+        case .ready(let bot):
+            print("Connected as \(bot.username)")
+        case .message(let message) where !message.author.isBot && message.content == "ping":
+            try await message.channel.send("Pong!")
+        default:
+            break
+        }
+    }
+    try await connection
+}
+```
+
+Each read of `client.events` creates a new subscription. Use a separate subscription for each consumer. Leaving a loop leaves the connection running. To stop the bot, cancel the task running `client.run()`. The `async let` above also cancels its child when the enclosing function returns early or throws.
+
+## Declare commands
+
+Declare commands before starting the client. By default, DiscordKit registers them **globally**. Use `client.commands(in: guildID)` to limit registration to one guild.
+
+```swift
+client.commands {
+    SlashCommand("ping", description: "Check the bot") { interaction in
+        try await interaction.reply("Pong!")
+    }
+
+    SlashCommand("echo", description: "Repeat text", options: [
+        .string(name: "text", description: "Message to repeat", required: true)
+    ]) { interaction in
+        guard let text = interaction.string("text") else { return }
+        try await interaction.reply(text)
+    }
+}
+
+try await client.run()
+```
+
+Use `client.register(command, in: guildID)` for an individual `SlashCommand`. A command with the same name in the same scope can update an existing Discord command. Removing a declaration leaves the remote command in place. DiscordKit registers commands on the first Ready for each application in a run. A resumed session reuses the command IDs.
+
+## Use callbacks
+
+A bot can run entirely with callbacks. Synchronous closures work too.
+
+```swift
+client.onReady { bot in
+    print(bot.username)
+}
+
+client.onMessage { message in
+    guard !message.author.isBot, message.content == "last10" else { return }
+    let recent = try await message.channel.messages(limit: 10)
+    print(recent.map(\.content))
+}
+
+try await client.run()
+```
+
+The client snapshots declarations when `run()` starts. Callbacks and command handlers run serially, separately from the gateway reader. Keep them short. Errors from user handlers are logged by type and later handlers continue. Command registration failures throw from `run()`. A registered command also appears in the event stream. Choose one place to reply.
+
+## Run the example
+
+The [EchoBot executable](Examples/EchoBot/EchoBot.swift) responds to `echo hello` and `last10`. Enable the [Message Content intent](https://docs.discord.com/developers/events/gateway#gateway-intents) for the bot. Set `DISCORD_TOKEN` in the process environment. Optionally set `DISCORD_GUILD_ID` to register a guild-only `/ping` command.
+
+```sh
+swift run EchoBot
+```
+
+Run `swift test` for the offline suite. Tests use simulated sockets and HTTP responses and require no Discord account.
+
+## Runtime behavior
+
+- One `run()` can be active per client. A concurrent call throws `GatewayError.alreadyRunning`. Subscribe again before restarting a stopped client.
+- Each subscriber buffers 256 events. A slow subscriber receives `GatewayError.bufferOverflow` after draining its buffer. Overflow in the separate gateway or callback queues ends the run.
+- The gateway handles heartbeat requests, detects missing acknowledgements, and attempts to resume recoverable sessions. It stops after five consecutive retries or a terminal close code. Permanent failures reach both the connection task and active streams.
+- The REST client coordinates rate limits across handles from the same client. It tracks route buckets and global delays, and retries a 429 response up to three times when a retry interval is available. Separate clients and processes have independent limits.
+- The example targets macOS 13 or later. The library uses AsyncHTTPClient and WebSocketKit. Live behavior still needs validation against a test bot.

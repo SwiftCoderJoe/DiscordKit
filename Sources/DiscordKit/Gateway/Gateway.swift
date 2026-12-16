@@ -11,9 +11,9 @@ public enum GatewayError: Error, Equatable, Sendable {
 }
 
 actor Gateway {
-    let token: String
-    let intents: Intents
-    let connect: Socket.Connect
+    private let token: String
+    private let intents: Intents
+    private let connect: Socket.Connect
     typealias Receive = @Sendable (DispatchEvent) throws -> Void
     private let pause: @Sendable (Duration) async throws -> Void
     private var sequence: Int?
@@ -32,8 +32,10 @@ actor Gateway {
         }
     }
 
-    init(token: String, intents: Intents, connect: @escaping Socket.Connect,
-         pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+    init(
+        token: String, intents: Intents, connect: @escaping Socket.Connect,
+        pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) {
         self.pause = pause
         self.token = token
         self.intents = intents
@@ -44,9 +46,9 @@ actor Gateway {
         let token: String
         let intents: Intents
         #if os(macOS)
-        let properties = ["os": "macOS", "browser": "DiscordKit", "device": "DiscordKit"]
+            let properties = ["os": "macOS", "browser": "DiscordKit", "device": "DiscordKit"]
         #else
-        let properties = ["os": "Linux", "browser": "DiscordKit", "device": "DiscordKit"]
+            let properties = ["os": "Linux", "browser": "DiscordKit", "device": "DiscordKit"]
         #endif
     }
 
@@ -57,15 +59,17 @@ actor Gateway {
 
     private func send<T: Encodable>(_ op: Int, _ data: T, on socket: Socket) async throws {
         let frame = try JSONEncoder().encode(Outbound(op: op, d: data))
-        do { try await socket.send(String(decoding: frame, as: UTF8.self)) }
-        catch { throw GatewayError.connectionFailed }
+        do { try await socket.send(String(decoding: frame, as: UTF8.self)) } catch {
+            throw GatewayError.connectionFailed
+        }
     }
 
     private var endpoint: String {
         let fallback = "wss://gateway.discord.gg/?v=10&encoding=json"
         guard let session, var url = URLComponents(string: session.resumeURL),
-              url.scheme == "wss", url.host?.hasSuffix(".discord.gg") == true,
-              url.user == nil, url.password == nil else { return fallback }
+            url.scheme == "wss", url.host?.hasSuffix(".discord.gg") == true,
+            url.user == nil, url.password == nil
+        else { return fallback }
         url.query = "v=10&encoding=json"
         return url.string ?? fallback
     }
@@ -84,7 +88,7 @@ actor Gateway {
                 try Task.checkCancellation()
                 switch error {
                 case .closed(4004), .closed(4010), .closed(4011), .closed(4012),
-                     .closed(4013), .closed(4014), .bufferOverflow, .alreadyRunning, .invalidHello:
+                    .closed(4013), .closed(4014), .bufferOverflow, .alreadyRunning, .invalidHello:
                     throw error
                 case .closed(4007), .closed(4009), .invalidSession:
                     session = nil
@@ -151,17 +155,22 @@ actor Gateway {
         try await send(1, sequence, on: socket)
     }
 
-    private func read(_ socket: Socket, hello: AsyncStream<Int>.Continuation,
-                      receive: Receive) async throws {
+    private func read(
+        _ socket: Socket, hello: AsyncStream<Int>.Continuation,
+        receive: Receive
+    ) async throws {
         for try await text in socket.frames {
             try Task.checkCancellation()
             let frame = try JSONDecoder().decode(GatewayFrame.self, from: Data(text.utf8))
             switch frame {
             case .hello(let interval):
-                guard (1...3_600_000).contains(interval), !receivedHello else { throw GatewayError.invalidHello }
+                guard (1...3_600_000).contains(interval), !receivedHello else {
+                    throw GatewayError.invalidHello
+                }
                 receivedHello = true
                 if let session, let sequence {
-                    try await send(6, Resume(token: token, sessionID: session.sessionID, seq: sequence), on: socket)
+                    try await send(
+                        6, Resume(token: token, sessionID: session.sessionID, seq: sequence), on: socket)
                 } else {
                     try await send(2, Identify(token: token, intents: intents), on: socket)
                 }

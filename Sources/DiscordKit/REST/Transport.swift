@@ -9,17 +9,22 @@ public enum RESTError: Error, Equatable, Sendable {
 }
 
 struct RESTRequest: Sendable {
-    enum Method: String, Sendable { case get = "GET", post = "POST" }
+    enum Method: String, Sendable {
+        case get = "GET"
+        case post = "POST"
+    }
 
     let method: Method
     let path: String
     let body: Data?
     let route: String
     let majorID: String
-    var authenticated = true
+    let authenticated: Bool
 
-    init(method: Method, path: String, body: Data? = nil, route: String,
-         majorID: String, authenticated: Bool = true) {
+    init(
+        method: Method, path: String, body: Data? = nil, route: String,
+        majorID: String, authenticated: Bool = true
+    ) {
         self.method = method
         self.path = path
         self.body = body
@@ -46,7 +51,8 @@ extension RESTClient {
         { request in
             var http = HTTPClientRequest(url: "https://discord.com/api/v10/" + request.path)
             http.method = request.method == .get ? .GET : .POST
-            http.headers.add(name: "User-Agent", value: "DiscordBot (https://github.com/SwiftCoderJoe/DiscordKit, 1.0)")
+            http.headers.add(
+                name: "User-Agent", value: "DiscordBot (https://github.com/SwiftCoderJoe/DiscordKit, 1.0)")
             if request.authenticated {
                 http.headers.add(name: "Authorization", value: "Bot " + token)
             }
@@ -59,7 +65,8 @@ extension RESTClient {
                 let result = try await HTTPClient.shared.execute(http, timeout: .seconds(30))
                 let data = try await result.body.collect(upTo: 16 * 1024 * 1024)
                 let headers = result.headers
-                var response = RESTResponse(status: Int(result.status.code), body: Data(data.readableBytesView))
+                var response = RESTResponse(
+                    status: Int(result.status.code), body: Data(data.readableBytesView))
                 response.bucket = headers.first(name: "X-RateLimit-Bucket")
                 response.remaining = headers.first(name: "X-RateLimit-Remaining").flatMap { Int($0) }
                 response.resetAfter = headers.first(name: "X-RateLimit-Reset-After").flatMap { Double($0) }

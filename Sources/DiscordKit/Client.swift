@@ -5,23 +5,28 @@ import NIOConcurrencyHelpers
 public final class Client: Sendable {
     private struct State: Sendable {
         var running = false
-        var handlers: [@Sendable (Event) async throws -> Void] = []
+        var handlers = Handlers()
     }
 
     private let state = NIOLockedValueBox(State())
     private let gateway: Gateway
     private let hub = EventHub()
     private let logger: Logger
-    let rest: RESTClient
+    private let rest: RESTClient
 
-    public convenience init(token: String, intents: Intents = .unprivileged,
-                            logLevel: Logger.Level = .info) {
-        self.init(token: token, intents: intents, logLevel: logLevel,
-                  connect: Socket.connect, transport: RESTClient.discordTransport(token: token))
+    public convenience init(
+        token: String, intents: Intents = .unprivileged,
+        logLevel: Logger.Level = .info
+    ) {
+        self.init(
+            token: token, intents: intents, logLevel: logLevel,
+            connect: Socket.connect, transport: RESTClient.discordTransport(token: token))
     }
 
-    init(token: String, intents: Intents, logLevel: Logger.Level = .info,
-         connect: @escaping Socket.Connect, transport: @escaping Transport) {
+    init(
+        token: String, intents: Intents, logLevel: Logger.Level = .info,
+        connect: @escaping Socket.Connect, transport: @escaping Transport
+    ) {
         var logger = Logger(label: "DiscordKit")
         logger.logLevel = logLevel
         self.logger = logger
@@ -39,67 +44,70 @@ public final class Client: Sendable {
 
     /// Register handlers before run(). Handlers execute in registration order.
     public func onMessage(_ handle: @escaping @Sendable (Message) async throws -> Void) {
-        state.withLockedValue { state in
-            state.handlers.append { event in
-                if case .message(let message) = event { try await handle(message) }
-            }
-        }
+        state.withLockedValue { $0.handlers.messages.append(handle) }
     }
 
     public func onReady(_ handle: @escaping @Sendable (DiscordUser) async throws -> Void) {
-        state.withLockedValue { state in
-            state.handlers.append { event in
-                if case .ready(let bot) = event { try await handle(bot) }
-            }
-        }
+        state.withLockedValue { $0.handlers.ready.append(handle) }
     }
 
-    private func publish(_ dispatch: DispatchEvent) -> Event? {
-        let event: Event
+    /// Declare commands before run(). Omitting the guild registers them globally.
+    public func commands(in guild: GuildID? = nil, @CommandBuilder _ make: () -> [SlashCommand]) {
+        let registrations = make().map { Registration(guild: guild, command: $0) }
+        state.withLockedValue { $0.handlers.registrations.append(contentsOf: registrations) }
+    }
+
+    /// The single-command equivalent of commands(in:_:).
+    public func register(_ command: SlashCommand, in guild: GuildID? = nil) {
+        commands(in: guild) { command }
+    }
+
+    private func publish(_ dispatch: DispatchEvent, to handlers: Handlers) -> Handlers.Delivery? {
         switch dispatch {
-        case .ready(let ready): event = .ready(ready.user)
-        case .message(let payload): event = .message(Message(payload, rest: rest))
-        case .interaction(let payload): event = .interaction(Interaction(payload, rest: rest))
-        case .resumed: event = .resumed
+        case .ready(let data):
+            hub.broadcast(.ready(data.user))
+            return handlers.ready.isEmpty && handlers.registrations.isEmpty ? nil : .ready(data)
+        case .message(let payload):
+            let message = Message(payload, rest: rest)
+            hub.broadcast(.message(message))
+            return handlers.messages.isEmpty ? nil : .message(message)
+        case .interaction(let payload):
+            let interaction = Interaction(payload, rest: rest)
+            hub.broadcast(.interaction(interaction))
+            return handlers.registrations.isEmpty ? nil : .interaction(interaction)
+        case .resumed:
+            hub.broadcast(.resumed)
+            return nil
         case .unknown: return nil
-        }
-        hub.broadcast(event)
-        return event
-    }
-
-    private func handle(_ event: Event) async throws {
-        for handler in state.withLockedValue({ $0.handlers }) {
-            try Task.checkCancellation()
-            do { try await handler(event) }
-            catch {
-                try Task.checkCancellation()
-                logger.error("DiscordKit handler failed", metadata: ["type": "\(type(of: error))"])
-            }
         }
     }
 
     /// Runs until the calling task is cancelled or the connection fails permanently.
     /// A second concurrent call fails with GatewayError.alreadyRunning.
     public func run() async throws {
-        try state.withLockedValue { state in
+        let handlers = try state.withLockedValue { state in
             guard !state.running else { throw GatewayError.alreadyRunning }
             state.running = true
+            return state.handlers
         }
         defer { state.withLockedValue { $0.running = false } }
 
         // Keep user code off the gateway reader and bound the work waiting for callbacks.
-        let (queue, pending) = AsyncStream<Event>.makeStream(bufferingPolicy: .bufferingOldest(256))
+        let (queue, pending) = AsyncStream<Handlers.Delivery>.makeStream(
+            bufferingPolicy: .bufferingOldest(256))
         do {
             try await withThrowingTaskGroup(of: Void.self) { group in
                 group.addTask {
                     defer { pending.finish() }
                     try await self.gateway.run { [self] dispatch in
-                        guard let event = publish(dispatch) else { return }
-                        if case .dropped = pending.yield(event) { throw GatewayError.bufferOverflow }
+                        guard let delivery = publish(dispatch, to: handlers) else { return }
+                        if case .dropped = pending.yield(delivery) {
+                            throw GatewayError.bufferOverflow
+                        }
                     }
                 }
                 group.addTask {
-                    for await event in queue { try await self.handle(event) }
+                    try await handlers.consume(queue, rest: self.rest, logger: self.logger)
                 }
                 while try await group.next() != nil {}
             }

@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import DiscordKit
 
 let sampleMessage = #"{"id":"2","content":"hello","author":{"id":"3","username":"Joe"},"channel_id":"1"}"#
@@ -22,7 +23,8 @@ let sampleMessage = #"{"id":"2","content":"hello","author":{"id":"3","username":
         #expect(!request.authenticated)
         return RESTResponse(status: 403, body: Data(#"{"code":50013}"#.utf8))
     }
-    let payload = try interaction(#"{"id":"1","token":"offline","data":{"id":"3","name":"ping"},"channel":{"id":"4"}}"#)
+    let payload = try interaction(
+        #"{"id":"1","token":"offline","data":{"id":"3","name":"ping"},"channel":{"id":"4"}}"#)
     await #expect(throws: RESTError.http(status: 403, code: 50013)) {
         try await Interaction(payload, rest: rest).reply("hello")
     }
@@ -36,6 +38,24 @@ func registrationScope(isGuild: Bool) async throws {
         return RESTResponse(status: 201, body: Data(#"{"id":"3"}"#.utf8))
     }
     let command = ApplicationCommand(name: "ping", description: "Ping")
-    let id = try await rest.register(command, application: ApplicationID(4), guild: isGuild ? GuildID(5) : nil)
+    let id = try await rest.register(
+        command, application: ApplicationID(4), guild: isGuild ? GuildID(5) : nil)
     #expect(id == CommandID(3))
+}
+
+@Test func messageHandlesReadTheSameChannel() async throws {
+    let rest = RESTClient { request in
+        if request.path == "channels/1/messages/2" {
+            return RESTResponse(status: 200, body: Data(sampleMessage.utf8))
+        }
+        #expect(request.path == "channels/1/messages?limit=10")
+        return RESTResponse(status: 200, body: Data("[\(sampleMessage)]".utf8))
+    }
+    let channel = TextChannel(id: ChannelID(1), rest: rest)
+    let message = try await channel.message(id: MessageID(2))
+    let history = try await message.channel.messages()
+    #expect(history.first?.id == message.id)
+    await #expect(throws: RESTError.invalidMessageLimit(101)) {
+        _ = try await channel.messages(limit: 101)
+    }
 }

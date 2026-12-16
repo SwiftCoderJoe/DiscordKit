@@ -57,19 +57,26 @@ actor RateLimiter {
 
     private func send(_ request: RESTRequest, via transport: Transport) async throws -> RESTResponse {
         let key = try await acquire(request)
-        defer { active.removeValue(forKey: key)?.forEach { $0.finish() } }
+        defer {
+            for waiter in active.removeValue(forKey: key) ?? [] {
+                waiter.finish()
+            }
+        }
         let response = try await transport(request)
         if let name = response.bucket { names[request.route] = name }
         let bucket = bucket(for: request)
         let now = clock.now
         blocked = blocked.filter { $0.value > now }
-        if response.remaining == 0, let reset = response.resetAfter, reset.isFinite, reset > 0, reset <= 86_400 {
+        if response.remaining == 0, let reset = response.resetAfter, reset.isFinite, reset > 0,
+            reset <= 86_400
+        {
             blocked[bucket] = max(blocked[bucket] ?? now, now + .seconds(reset))
         }
         guard response.status == 429 else { return response }
         let limit = try? JSONDecoder().decode(Limit.self, from: response.body)
         guard let delay = limit?.retryAfter ?? response.retryAfter ?? response.resetAfter,
-              delay.isFinite, delay >= 0, delay <= 86_400 else {
+            delay.isFinite, delay >= 0, delay <= 86_400
+        else {
             throw RESTError.rateLimited(retryAfter: nil)
         }
         let until = now + .seconds(delay)
@@ -84,8 +91,11 @@ actor RateLimiter {
     func execute(_ request: RESTRequest, via transport: Transport) async throws -> RESTResponse {
         var retries = 0
         while true {
-            do { return try await send(request, via: transport) }
-            catch RESTError.rateLimited(.some) where retries < 3 { retries += 1 }
+            do {
+                return try await send(request, via: transport)
+            } catch RESTError.rateLimited(.some) where retries < 3 {
+                retries += 1
+            }
         }
     }
 }
