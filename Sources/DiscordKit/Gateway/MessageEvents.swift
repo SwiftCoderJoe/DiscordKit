@@ -11,12 +11,14 @@ public struct MessageUpdate: Decodable, Sendable {
     public let mentions: [DiscordUser]?
     public let mentionedRoleIDs: [RoleID]?
     public let mentionsEveryone: Bool?
+    public let attachments: [MessageAttachment]?
+    public let embeds: [MessageEmbed]?
     public let reactions: [Reaction]?
     public var editedAt: Date? { editedTimestamp?.date }
     private let editedTimestamp: DiscordTimestamp?
 
     private enum CodingKeys: String, CodingKey {
-        case id, content, author, mentions, reactions
+        case id, content, author, mentions, reactions, attachments, embeds
         case channelID = "channel_id"
         case guildID = "guild_id"
         case isPinned = "pinned"

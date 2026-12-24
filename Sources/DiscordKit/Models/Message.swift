@@ -22,6 +22,8 @@ struct MessagePayload: Decodable, Sendable {
     let mentionsEveryone: Bool?
     let pinned: Bool?
     let flags: Int?
+    let attachments: [MessageAttachment]?
+    let embeds: [MessageEmbed]?
     let reactions: [Reaction]?
     let reference: Reference?
 
@@ -34,7 +36,7 @@ struct MessagePayload: Decodable, Sendable {
     let content: String
 
     enum CodingKeys: String, CodingKey {
-        case id, author, content, timestamp, mentions, pinned, reactions, flags
+        case id, author, content, attachments, embeds, timestamp, mentions, pinned, reactions, flags
         case guildID = "guild_id"
         case editedTimestamp = "edited_timestamp"
         case roleIDs = "mention_roles"
@@ -57,6 +59,8 @@ public struct Message: Identifiable, Sendable {
     public let mentionsEveryone: Bool
     public let isPinned: Bool
     public let isEphemeral: Bool
+    public let attachments: [MessageAttachment]
+    public let embeds: [MessageEmbed]
     public let reactions: [Reaction]
     public let referencedMessageID: MessageID?
 
@@ -79,6 +83,8 @@ public struct Message: Identifiable, Sendable {
         mentionsEveryone = payload.mentionsEveryone ?? false
         isPinned = payload.pinned ?? false
         isEphemeral = (payload.flags ?? 0) & (1 << 6) != 0
+        attachments = payload.attachments ?? []
+        embeds = payload.embeds ?? []
         reactions = payload.reactions ?? []
         referencedMessageID = payload.reference?.messageID
         author = payload.author

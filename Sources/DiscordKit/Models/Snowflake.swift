@@ -31,6 +31,7 @@ public struct Snowflake<Tag>: Hashable, Codable, Sendable, RawRepresentable,
 public enum DiscordResource {
     public enum Channel {}
     public enum Message {}
+    public enum Attachment {}
     public enum User {}
     public enum Guild {}
     public enum Role {}
@@ -41,6 +42,7 @@ public enum DiscordResource {
 }
 
 public typealias ChannelID = Snowflake<DiscordResource.Channel>
+public typealias AttachmentID = Snowflake<DiscordResource.Attachment>
 public typealias MessageID = Snowflake<DiscordResource.Message>
 public typealias UserID = Snowflake<DiscordResource.User>
 public typealias GuildID = Snowflake<DiscordResource.Guild>

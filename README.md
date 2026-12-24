@@ -47,6 +47,10 @@ Use `message.removeReaction("👍")` for your own reaction or pass `by: userID` 
 
 DiscordKit keeps Discord’s default mention behavior. Pass `allowedMentions: .none` when echoing text to prevent mentions from pinging people. Use `.only(users: [userID])` for a specific audience. These controls apply to message sends, replies, edits and interaction responses.
 
+### Read attachments and embeds
+
+Read `message.attachments` for typed attachment IDs, filenames, byte counts, CDN URLs, content types and optional image or voice metadata. Read `message.embeds` for preview text, fields, attribution, images, thumbnails and video. The same properties on a partial `MessageUpdate` distinguish an omitted value (`nil`) from removal (`[]`). These are incoming snapshots only. DiscordKit never fetches their contents. Treat links as untrusted, check actual media types and sizes before processing, and refresh expired Discord URLs by fetching the message again.
+
 ### Read history
 
 Use `channel.messages(limit: 10)` for a single page. Pass `before:`, `after:` or `around:` with a `MessageID` to choose a position. For longer searches, `history` fetches pages of up to 100 messages on demand, newest first.
